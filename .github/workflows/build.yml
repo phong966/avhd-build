@@ -1,4 +1,4 @@
-name: Build AVHd
+name: Build plugins
 on:
   push:
   workflow_dispatch:
@@ -27,7 +27,10 @@ jobs:
       - name: Chuan bi source
         run: |
           rm -rf tp/ExampleProvider
-          unzip -q me/*.zip -d tp/AVHd
+          for z in me/*.zip; do
+            n=$(basename "$z" .zip)
+            unzip -qo "$z" -d "tp/${n%%_v*}"
+          done
           sed -i 's/kotlin-gradle-plugin:2.1.0/kotlin-gradle-plugin:2.4.0/; s/JVM_1_8/JVM_11/; s/VERSION_1_8/VERSION_11/g' tp/build.gradle.kts
           cat >> tp/build.gradle.kts <<'EOF'
 
@@ -42,15 +45,20 @@ jobs:
         run: |
           cd tp
           chmod +x gradlew
-          ./gradlew AVHd:make --stacktrace > log.txt 2>&1 || {
-            cat log.txt
-            echo "===== CHUP PHAN DUOI DAY ====="
-            grep -E '^e:|Caused by' log.txt | head -20 | cut -c1-300
-            exit 1
-          }
+          loi=""
+          for d in */build.gradle.kts; do
+            m=${d%/*}
+            ./gradlew $m:make > $m.log 2>&1 || { cat $m.log; loi="$loi $m"; }
+          done
+          for m in $loi; do
+            echo "===== LOI $m ====="
+            grep -E '^e:|Caused by' $m.log | head -20 | cut -c1-300
+          done
+          [ -z "$loi" ]
 
       - name: Dang file cs3
+        if: always()
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release create "v$GITHUB_RUN_NUMBER" tp/AVHd/build/*.cs3 --repo "$GITHUB_REPOSITORY" --title "AVHd build $GITHUB_RUN_NUMBER" --notes "AVHd"
+          gh release create "v$GITHUB_RUN_NUMBER" tp/*/build/*.cs3 --repo "$GITHUB_REPOSITORY" --title "Build $GITHUB_RUN_NUMBER" --notes "plugins"
