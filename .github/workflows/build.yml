@@ -28,6 +28,7 @@ jobs:
         run: |
           rm -rf tp/ExampleProvider
           unzip -q me/*.zip -d tp/AVHd
+          sed -i 's/kotlin-gradle-plugin:2.1.0/kotlin-gradle-plugin:2.4.0/; s/JVM_1_8/JVM_11/; s/VERSION_1_8/VERSION_11/g' tp/build.gradle.kts
           cat >> tp/build.gradle.kts <<'EOF'
 
           subprojects {
@@ -41,7 +42,12 @@ jobs:
         run: |
           cd tp
           chmod +x gradlew
-          ./gradlew AVHd:make
+          ./gradlew AVHd:make --stacktrace > log.txt 2>&1 || {
+            cat log.txt
+            echo "===== CHUP PHAN DUOI DAY ====="
+            grep -E '^e:|Caused by' log.txt | head -20 | cut -c1-300
+            exit 1
+          }
 
       - name: Dang file cs3
         env:
