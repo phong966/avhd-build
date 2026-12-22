@@ -1,0 +1,50 @@
+name: Build AVHd
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          path: me
+
+      - uses: actions/checkout@v4
+        with:
+          repository: recloudstream/TestPlugins
+          path: tp
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 17
+
+      - name: Chuan bi source
+        run: |
+          rm -rf tp/ExampleProvider
+          unzip -q me/*.zip -d tp/AVHd
+          cat >> tp/build.gradle.kts <<'EOF'
+
+          subprojects {
+              dependencies {
+                  add("implementation", "com.google.code.gson:gson:2.11.0")
+              }
+          }
+          EOF
+
+      - name: Build
+        run: |
+          cd tp
+          chmod +x gradlew
+          ./gradlew AVHd:make
+
+      - name: Dang file cs3
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release create "v$GITHUB_RUN_NUMBER" tp/AVHd/build/*.cs3 --repo "$GITHUB_REPOSITORY" --title "AVHd build $GITHUB_RUN_NUMBER" --notes "AVHd"
