@@ -28,8 +28,13 @@ jobs:
         run: |
           rm -rf tp/ExampleProvider
           for z in me/*.zip; do
-            n=$(basename "$z" .zip)
-            unzip -qo "$z" -d "tp/${n%%_v*}"
+            n=$(basename "$z" .zip); n=${n%%_v*}
+            t=$(mktemp -d)
+            unzip -qo "$z" -d "$t"
+            f=$(find "$t" -maxdepth 3 -name build.gradle.kts -print -quit)
+            if [ -z "$f" ]; then echo "Zip $z khong co build.gradle.kts"; continue; fi
+            rm -rf "tp/$n"; mkdir -p "tp/$n"
+            cp -a "$(dirname "$f")"/. "tp/$n"/
           done
           sed -i 's/kotlin-gradle-plugin:2.1.0/kotlin-gradle-plugin:2.4.0/; s/JVM_1_8/JVM_11/; s/VERSION_1_8/VERSION_11/g' tp/build.gradle.kts
           cat >> tp/build.gradle.kts <<'EOF'
