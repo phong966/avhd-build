@@ -13,6 +13,7 @@ jobs:
       - uses: actions/checkout@v4
         with:
           path: me
+          fetch-depth: 0
 
       - uses: actions/checkout@v4
         with:
@@ -27,7 +28,15 @@ jobs:
       - name: Chuan bi source
         run: |
           rm -rf tp/ExampleProvider
-          for z in me/*.zip; do
+          b="${{ github.event.before }}"
+          if [ "${{ github.event_name }}" = "push" ] && git -C me cat-file -e "$b^{commit}" 2>/dev/null; then
+            ds=$(git -C me diff --name-only --diff-filter=AM "$b" HEAD | grep -E '^[^/]+\.zip$' | sed 's#^#me/#')
+          else
+            ds=$(ls me/*.zip)
+          fi
+          : > tp/.list
+          while read -r z; do
+            [ -z "$z" ] && continue
             n=$(basename "$z" .zip); n=${n%%_v*}
             t=$(mktemp -d)
             unzip -qo "$z" -d "$t"
@@ -35,29 +44,29 @@ jobs:
             if [ -z "$f" ]; then echo "Zip $z khong co build.gradle.kts"; continue; fi
             rm -rf "tp/$n"; mkdir -p "tp/$n"
             cp -a "$(dirname "$f")"/. "tp/$n"/
-          done
+            echo "$n" >> tp/.list
+          done <<< "$ds"
           sed -i 's/kotlin-gradle-plugin:2.1.0/kotlin-gradle-plugin:2.4.0/; s/JVM_1_8/JVM_11/; s/VERSION_1_8/VERSION_11/g' tp/build.gradle.kts
-          cat >> tp/build.gradle.kts <<'EOF'
+          cat >> tp/build.gradle.kts <<'EOT'
 
           subprojects {
               dependencies {
                   add("implementation", "com.google.code.gson:gson:2.11.0")
               }
           }
-          EOF
+          EOT
 
       - name: Build
         run: |
           cd tp
           chmod +x gradlew
           loi=""
-          for d in */build.gradle.kts; do
-            m=${d%/*}
+          for m in $(cat .list); do
             ./gradlew $m:make > $m.log 2>&1 || { cat $m.log; loi="$loi $m"; }
           done
           for m in $loi; do
             echo "===== LOI $m ====="
-            grep -E '^e:|Caused by' $m.log | head -20 | cut -c1-300
+            grep -E -A8 '^e:|What went wrong' $m.log | head -30 | cut -c1-300
           done
           [ -z "$loi" ]
 
@@ -66,4 +75,6 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
+          ls tp/*/build/*.cs3 >/dev/null 2>&1 || { echo "Khong co file cs3"; exit 0; }
           gh release create "v$GITHUB_RUN_NUMBER" tp/*/build/*.cs3 --repo "$GITHUB_REPOSITORY" --title "Build $GITHUB_RUN_NUMBER" --notes "plugins"
+  
