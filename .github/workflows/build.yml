@@ -47,6 +47,8 @@ jobs:
             echo "$n" >> tp/.list
           done <<< "$ds"
           sed -i 's/kotlin-gradle-plugin:2.1.0/kotlin-gradle-plugin:2.4.0/; s/JVM_1_8/JVM_11/; s/VERSION_1_8/VERSION_11/g' tp/build.gradle.kts
+          # Maven Central hay tra 429 cho may chu GitHub: uu tien ban sao cua Google, roi Aliyun, cuoi cung moi toi Maven Central
+          sed -i 's#mavenCentral()#maven("https://maven-central.storage-download.googleapis.com/maven2/"); maven("https://maven.aliyun.com/repository/central"); mavenCentral()#g' tp/build.gradle.kts
           cat >> tp/build.gradle.kts <<'EOT'
 
           subprojects {
@@ -55,6 +57,8 @@ jobs:
               }
           }
           EOT
+          echo "== plugin se build:"; cat tp/.list
+          echo "== repositories trong build.gradle.kts:"; grep -n "maven" tp/build.gradle.kts | head -20
 
       - name: Build
         run: |
@@ -62,7 +66,18 @@ jobs:
           chmod +x gradlew
           loi=""
           for m in $(cat .list); do
-            ./gradlew $m:make > $m.log 2>&1 || { cat $m.log; loi="$loi $m"; }
+            ok=0
+            for try in 1 2 3; do
+              if ./gradlew $m:make > $m.log 2>&1; then ok=1; break; fi
+              # loi mang / bi gioi han toc do thi doi roi thu lai, loi code thi dung ngay
+              if grep -q -E 'status code 429|Could not GET|Could not resolve|timed out|Connection reset|Premature end' $m.log; then
+                echo "[$m] lan $try loi mang, doi $((try*45))s roi thu lai"
+                sleep $((try*45))
+              else
+                break
+              fi
+            done
+            [ "$ok" = 1 ] || { cat $m.log; loi="$loi $m"; }
           done
           for m in $loi; do
             echo "===== LOI $m ====="
@@ -77,4 +92,3 @@ jobs:
         run: |
           ls tp/*/build/*.cs3 >/dev/null 2>&1 || { echo "Khong co file cs3"; exit 0; }
           gh release create "v$GITHUB_RUN_NUMBER" tp/*/build/*.cs3 --repo "$GITHUB_REPOSITORY" --title "Build $GITHUB_RUN_NUMBER" --notes "plugins"
-  
