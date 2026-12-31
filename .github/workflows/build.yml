@@ -1,7 +1,11 @@
 name: Build plugins
 on:
-  push:
   workflow_dispatch:
+    inputs:
+      zip:
+        description: 'Ten file zip can build (de trong = tu tim zip moi)'
+        required: false
+        default: ''
 
 permissions:
   contents: write
@@ -26,14 +30,26 @@ jobs:
           java-version: 17
 
       - name: Chuan bi source
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ZIP_IN: ${{ inputs.zip }}
         run: |
           rm -rf tp/ExampleProvider
-          b="${{ github.event.before }}"
-          if [ "${{ github.event_name }}" = "push" ] && git -C me cat-file -e "$b^{commit}" 2>/dev/null; then
-            ds=$(git -C me diff --name-only --diff-filter=AM "$b" HEAD | grep -E '^[^/]+\.zip$' | sed 's#^#me/#')
-          else
-            ds=$(ls me/*.zip)
+          gh api "repos/$GITHUB_REPOSITORY/releases" --paginate --jq '.[].body // ""' 2>/dev/null | tr -d '\r' > built.txt || : > built.txt
+          if ! grep -q '^zip: ' built.txt; then
+            [ -n "$ZIP_IN" ] || { echo "Chua co moc build nao. Lan dau hay nhap ten file zip can build."; exit 1; }
+            touch tp/.first
           fi
+          if [ -n "$ZIP_IN" ]; then
+            ds="me/${ZIP_IN%.zip}.zip"
+          else
+            ds=""
+            for z in me/*.zip; do
+              [ -e "$z" ] || continue
+              grep -qxF "zip: $(basename "$z")" built.txt || ds="$ds"$'\n'"$z"
+            done
+          fi
+          : > tp/.zips
           : > tp/.list
           while read -r z; do
             [ -z "$z" ] && continue
@@ -44,6 +60,7 @@ jobs:
             if [ -z "$f" ]; then echo "Zip $z khong co build.gradle.kts"; continue; fi
             rm -rf "tp/$n"; mkdir -p "tp/$n"
             cp -a "$(dirname "$f")"/. "tp/$n"/
+            basename "$z" >> tp/.zips
             echo "$n" >> tp/.list
           done <<< "$ds"
           sed -i 's/kotlin-gradle-plugin:2.1.0/kotlin-gradle-plugin:2.4.0/; s/JVM_1_8/JVM_11/; s/VERSION_1_8/VERSION_11/g' tp/build.gradle.kts
@@ -79,6 +96,7 @@ jobs:
             done
             [ "$ok" = 1 ] || { cat $m.log; loi="$loi $m"; }
           done
+          echo "$loi" > .failed
           for m in $loi; do
             echo "===== LOI $m ====="
             grep -E -A8 '^e:|What went wrong' $m.log | head -30 | cut -c1-300
@@ -91,4 +109,13 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           ls tp/*/build/*.cs3 >/dev/null 2>&1 || { echo "Khong co file cs3"; exit 0; }
-          gh release create "v$GITHUB_RUN_NUMBER" tp/*/build/*.cs3 --repo "$GITHUB_REPOSITORY" --title "Build $GITHUB_RUN_NUMBER" --notes "plugins"
+          {
+            echo plugins
+            if [ -f tp/.first ]; then src=$(ls me/*.zip | xargs -n1 basename); else src=$(cat tp/.zips); fi
+            for bn in $src; do
+              n=${bn%.zip}; n=${n%%_v*}
+              case " $(cat tp/.failed 2>/dev/null) " in *" $n "*) continue;; esac
+              echo "zip: $bn"
+            done
+          } > notes.txt
+          gh release create "v$GITHUB_RUN_NUMBER" tp/*/build/*.cs3 --repo "$GITHUB_REPOSITORY" --title "Build $GITHUB_RUN_NUMBER" --notes-file notes.txt
